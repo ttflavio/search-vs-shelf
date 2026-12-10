@@ -1,0 +1,9 @@
+[project]
+name = "search-vs-shelf"
+version = "0.2.0"
+description = "ETL in Python and SQL Server: Google Trends x fashion retail catalogues"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
