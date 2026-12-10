@@ -1,0 +1,47 @@
+name: pipeline
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  etl:
+    runs-on: ubuntu-24.04
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD || 'Ci_only_Passw0rd!' }}
+        ports: ["1433:1433"]
+    env:
+      SVS_SERVER: localhost,1433
+      SVS_DATABASE: SearchVsShelf_test
+      SVS_DRIVER: ODBC Driver 18 for SQL Server
+      SVS_USER: sa
+      SVS_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD || 'Ci_only_Passw0rd!' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: ODBC driver
+        run: |
+          if ! odbcinst -q -d | grep -q "ODBC Driver 18"; then
+            curl -sSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft.gpg
+            echo "deb [signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main" | sudo tee /etc/apt/sources.list.d/mssql.list
+            sudo apt-get update && sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18
+          fi
+      - run: pip install -r requirements.txt
+      - name: Wait for SQL Server
+        run: |
+          for i in $(seq 1 30); do
+            python -c "from svs import db; db.connect('master').close()" 2>/dev/null && exit 0
+            sleep 2
+          done
+          echo "SQL Server did not start" && exit 1
+      - name: Unit and integration tests (sample data, run twice to prove idempotency)
+        run: pytest -v
+      - name: Pipeline report
+        run: python -m svs report

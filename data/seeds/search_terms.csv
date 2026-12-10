@@ -1,0 +1,21 @@
+term,term_group,group_label,shelf_note
+quiet luxury,estetica,Aesthetic,aesthetic: does not appear in product names
+coquette,estetica,Aesthetic,aesthetic: does not appear in product names
+boho,estetica,Aesthetic,aesthetic: does not appear in product names
+old money,estetica,Aesthetic,aesthetic: does not appear in product names
+clean girl,estetica,Aesthetic,aesthetic: does not appear in product names
+vestido de linho,peca,Piece,
+calça pantalona,peca,Piece,
+barrel jeans,peca,Piece,
+bermuda de alfaiataria,peca,Piece,
+sapatilha bailarina,peca,Piece,footwear: the collection covers clothing only
+marrom chocolate,cor_padrao,Colour,
+vermelho cereja,cor_padrao,Colour,
+animal print,cor_padrao,Colour,
+vestido de renda,cor_padrao,Colour,
+estampa de bolinha,cor_padrao,Colour,
+calça de linho,material,Material,
+jaqueta de couro,material,Material,
+saia de cetim,material,Material,
+blusa de tricô,material,Material,
+vestido de crochê,material,Material,

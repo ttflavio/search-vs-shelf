@@ -1,0 +1,24 @@
+term,condition_no,pattern
+vestido de linho,1,vestido|\bdress
+vestido de linho,2,linho|linen
+calça pantalona,1,pantalona|wide leg|palazzo
+barrel jeans,1,barrel|balloon|balone|balao
+barrel jeans,2,jeans|denim
+bermuda de alfaiataria,1,bermuda|\bshorts?\b
+bermuda de alfaiataria,2,alfaiataria|tailor
+marrom chocolate,1,marrom|chocolate|\bbrown|tabaco|cafe\b
+vermelho cereja,1,vermelh|cereja|\bred\b|cherry|bordo|\bvinho|burgundy
+animal print,1,oncinha|\bonca\b|animal print|leopard|zebra|cobra|snake
+vestido de renda,1,vestido|\bdress
+vestido de renda,2,\brenda|\blace\b
+estampa de bolinha,1,bolinha|polka
+calça de linho,1,\bcalca|\bpants|trousers
+calça de linho,2,linho|linen
+jaqueta de couro,1,jaqueta|jacket
+jaqueta de couro,2,couro|leather|\bpu\b
+saia de cetim,1,\bsaia|skirt
+saia de cetim,2,cetim|satin|acetinad
+blusa de tricô,1,blusa|sueter|cardigan|sweater|pullover|\btop\b|colete
+blusa de tricô,2,trico\b|tricot\b|\bknit
+vestido de crochê,1,vestido|\bdress
+vestido de crochê,2,croche|crochet

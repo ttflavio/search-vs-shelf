@@ -1,0 +1,10 @@
+priority,garment,pattern
+1,Dress,vestido|\bdress
+2,Jumpsuit,macacao|jumpsuit|romper
+3,Skirt,\bsaia|skirt
+4,Trousers,\bcalca|\bpants|trousers|\bjeans\b|legging
+5,Shorts,short|bermuda
+6,Jacket & coat,jaqueta|casaco|blazer|jacket|coat|parka|colete|\bvest\b
+7,Knitwear,cardigan|sueter|sweater|trico|knit
+8,Top & blouse,blusa|camis|\btop\b|regata|body|cropped|t-shirt|\btee\b|shirt|blouse|cami
+9,Set,conjunto|\bset\b
