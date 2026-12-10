@@ -28,11 +28,13 @@ jobs:
           cache: pip
       - name: ODBC driver
         run: |
-          if ! odbcinst -q -d | grep -q "ODBC Driver 18"; then
-            curl -sSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft.gpg
-            echo "deb [signed-by=/usr/share/keyrings/microsoft.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main" | sudo tee /etc/apt/sources.list.d/mssql.list
-            sudo apt-get update && sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18
+          # GitHub's Ubuntu image already lists the Microsoft package repository; add it only if missing
+          if ! grep -rqs "packages.microsoft.com" /etc/apt/sources.list.d/; then
+            curl -sSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+            echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main" | sudo tee /etc/apt/sources.list.d/microsoft-prod.list
           fi
+          sudo apt-get update -q
+          sudo ACCEPT_EULA=Y apt-get install -y -q msodbcsql18 unixodbc-dev
       - run: pip install -r requirements.txt
       - name: Wait for SQL Server
         run: |
