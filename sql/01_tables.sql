@@ -65,6 +65,7 @@ CREATE TABLE raw.catalog_product (
     url          NVARCHAR(1000) NULL,
     description  NVARCHAR(MAX) NULL,
     collected_at NVARCHAR(50) NULL,
+    in_stock     NVARCHAR(10) NULL,
     loaded_at    DATETIME2(0) NOT NULL DEFAULT SYSUTCDATETIME(),
     CONSTRAINT pk_raw_catalog_product PRIMARY KEY (load_id, source_file, row_num)
 );
@@ -124,6 +125,7 @@ CREATE TABLE stg.product (
     url           NVARCHAR(1000) NULL,
     description   NVARCHAR(MAX) NULL,
     collected_on  DATE NOT NULL,
+    in_stock      BIT NULL,       -- NULL = not recorded (first collection)
     duplicates_dropped INT NOT NULL,
     CONSTRAINT pk_stg_product PRIMARY KEY (brand, product_nk)
 );
@@ -225,6 +227,7 @@ CREATE TABLE dw.fact_shelf_snapshot (        -- grain: one product on the shelf,
     price         DECIMAL(10, 2) NULL,
     list_price    DECIMAL(10, 2) NULL,
     discount_pct  DECIMAL(5, 2) NULL,
+    in_stock      BIT NULL,       -- listed on the site but sold out = 0; not recorded = NULL
     load_id       INT NOT NULL,
     CONSTRAINT pk_fact_shelf_snapshot PRIMARY KEY (snapshot_date_key, product_key)
 );
@@ -238,4 +241,10 @@ CREATE TABLE dw.fact_product_term (          -- factless: this product carries t
     load_id       INT NOT NULL,
     CONSTRAINT pk_fact_product_term PRIMARY KEY (snapshot_date_key, product_key, term_key)
 );
+GO
+
+/* ---------- migrations: columns added after the first release ---------- */
+IF COL_LENGTH('raw.catalog_product', 'in_stock') IS NULL ALTER TABLE raw.catalog_product ADD in_stock NVARCHAR(10) NULL;
+IF COL_LENGTH('stg.product', 'in_stock') IS NULL ALTER TABLE stg.product ADD in_stock BIT NULL;
+IF COL_LENGTH('dw.fact_shelf_snapshot', 'in_stock') IS NULL ALTER TABLE dw.fact_shelf_snapshot ADD in_stock BIT NULL;
 GO

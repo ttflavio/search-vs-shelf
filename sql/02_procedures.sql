@@ -54,6 +54,7 @@ BEGIN
             NULLIF(url, '')                                             AS url,
             NULLIF(REPLACE(REPLACE(REPLACE(description, 'nbsp', ' '), '&nbsp;', ' '), ' amp ', ' & '), '') AS description,
             TRY_CONVERT(DATE, collected_at)                             AS collected_on,
+            TRY_CONVERT(BIT, NULLIF(in_stock, ''))                      AS in_stock,
             row_num, source_file
         FROM raw.catalog_product
         WHERE load_id = @load_id
@@ -66,10 +67,10 @@ BEGIN
         WHERE brand IS NOT NULL AND product_nk IS NOT NULL AND name IS NOT NULL AND collected_on IS NOT NULL
     )
     INSERT stg.product (load_id, brand, product_nk, name, category, price, list_price, color, release_date,
-                        image_url, url, description, collected_on, duplicates_dropped)
+                        image_url, url, description, collected_on, in_stock, duplicates_dropped)
     SELECT @load_id, brand, product_nk, name, category, price,
            CASE WHEN list_price < price THEN NULL ELSE list_price END,  -- a list price below the price is a bad read
-           color, release_date, image_url, url, description, collected_on, duplicates_dropped
+           color, release_date, image_url, url, description, collected_on, in_stock, duplicates_dropped
     FROM ranked
     WHERE rn = 1;
 
@@ -229,10 +230,10 @@ BEGIN
     DELETE f FROM dw.fact_product_term f   WHERE f.snapshot_date_key IN (SELECT date_key FROM @snapshots);
     DELETE f FROM dw.fact_shelf_snapshot f WHERE f.snapshot_date_key IN (SELECT date_key FROM @snapshots);
 
-    INSERT dw.fact_shelf_snapshot (snapshot_date_key, product_key, brand_key, price, list_price, discount_pct, load_id)
+    INSERT dw.fact_shelf_snapshot (snapshot_date_key, product_key, brand_key, price, list_price, discount_pct, in_stock, load_id)
     SELECT d.date_key, dp.product_key, b.brand_key, p.price, p.list_price,
            CAST(100.0 * (p.list_price - p.price) / NULLIF(p.list_price, 0) AS DECIMAL(5, 2)),
-           @load_id
+           p.in_stock, @load_id
     FROM stg.product p
     JOIN dw.dim_brand b    ON b.brand_name = p.brand
     JOIN dw.dim_product dp ON dp.brand_key = b.brand_key AND dp.product_nk = p.product_nk AND dp.is_current = 1
@@ -297,6 +298,8 @@ BEGIN
       ('matchable terms with zero products on the shelf', 'warn',
          (SELECT COUNT(*) FROM dw.dim_term t WHERE t.shelf_matchable = 1
           AND NOT EXISTS (SELECT 1 FROM dw.fact_product_term f WHERE f.term_key = t.term_key AND f.snapshot_date_key = @snap))),
+      ('listed products sold out in the snapshot (stock is a measure, not removal)', 'warn',
+         (SELECT COUNT(*) FROM dw.fact_shelf_snapshot WHERE snapshot_date_key = @snap AND in_stock = 0)),
       ('brands without prices (expected for sitemap-only sources)', 'warn',
          (SELECT COUNT(*) FROM dw.dim_brand WHERE has_price = 0))
     ) c (check_name, severity, failed_rows);

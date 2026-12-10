@@ -37,18 +37,21 @@ FROM periods p
 JOIN dw.dim_term t ON t.term_key = p.term_key;
 GO
 
-/* Share of shelf on the latest snapshot: % of each brand's products that carry the term.
+/* Share of shelf on the latest snapshot: % of each brand's buyable products that carry the term.
    CROSS JOIN keeps the zeros, which are the point of the study. */
 CREATE OR ALTER VIEW mart.v_share_of_shelf AS
 WITH snap AS (
     SELECT MAX(snapshot_date_key) AS date_key FROM dw.fact_shelf_snapshot
-), shelf AS (
-    SELECT f.brand_key, COUNT(*) AS products_on_shelf
+), buyable AS (   -- on the shelf = listed and not sold out (stock unknown counts as on the shelf)
+    SELECT f.snapshot_date_key, f.product_key, f.brand_key
     FROM dw.fact_shelf_snapshot f JOIN snap s ON s.date_key = f.snapshot_date_key
-    GROUP BY f.brand_key
+    WHERE ISNULL(f.in_stock, 1) = 1
+), shelf AS (
+    SELECT brand_key, COUNT(*) AS products_on_shelf FROM buyable GROUP BY brand_key
 ), hits AS (
     SELECT f.brand_key, f.term_key, COUNT(*) AS products_with_term
-    FROM dw.fact_product_term f JOIN snap s ON s.date_key = f.snapshot_date_key
+    FROM dw.fact_product_term f
+    JOIN buyable b ON b.snapshot_date_key = f.snapshot_date_key AND b.product_key = f.product_key
     GROUP BY f.brand_key, f.term_key
 )
 SELECT t.term_key, t.term, b.brand_key, b.brand_name, sh.products_on_shelf,
@@ -119,4 +122,51 @@ SELECT r.load_id, r.started_at, r.finished_at, r.status,
        (SELECT COUNT(*) FROM ops.quality_check q WHERE q.load_id = r.load_id AND q.passed = 0 AND q.severity = 'warn')  AS warnings,
        r.message
 FROM ops.load_run r;
+GO
+
+/* ---------- comparing snapshots (the panel of products is revisited on each collection) ---------- */
+
+/* Each product on its last two snapshots. 'left the shelf' = no longer listed on the site (404 or removed);
+   sold out but still listed is current_in_stock = 0, kept apart because the first collection did not record stock. Joined on the natural key: SCD2 gives a changed product a new product_key. */
+CREATE OR ALTER VIEW mart.v_product_two_snapshots AS
+WITH s AS (
+    SELECT f.snapshot_date_key, DENSE_RANK() OVER (ORDER BY f.snapshot_date_key DESC) AS snap_rank,
+           b.brand_name, p.product_nk, p.name, p.garment, f.price, f.in_stock
+    FROM dw.fact_shelf_snapshot f
+    JOIN dw.dim_product p ON p.product_key = f.product_key
+    JOIN dw.dim_brand b   ON b.brand_key = f.brand_key
+), prev AS (SELECT * FROM s WHERE snap_rank = 2),
+   cur  AS (SELECT * FROM s WHERE snap_rank = 1)
+SELECT COALESCE(c.brand_name, p.brand_name) AS brand_name,
+       COALESCE(c.product_nk, p.product_nk) AS product_nk,
+       COALESCE(c.name, p.name)             AS name,
+       COALESCE(c.garment, p.garment)       AS garment,
+       p.snapshot_date_key AS previous_snapshot, c.snapshot_date_key AS current_snapshot,
+       p.price AS previous_price, c.price AS current_price, c.in_stock AS current_in_stock,
+       CASE WHEN p.product_nk IS NULL THEN 'new'
+            WHEN c.product_nk IS NULL THEN 'left the shelf'
+            WHEN c.price > p.price    THEN 'price up'
+            WHEN c.price < p.price    THEN 'price down'
+            ELSE 'unchanged' END AS change,
+       CAST(100.0 * (c.price - p.price) / NULLIF(p.price, 0) AS DECIMAL(6, 1)) AS price_change_pct
+FROM prev p
+FULL OUTER JOIN cur c ON c.brand_name = p.brand_name AND c.product_nk = p.product_nk;
+GO
+
+/* Per brand: how the shelf moved between the last two collections. */
+CREATE OR ALTER VIEW mart.v_shelf_changes AS
+SELECT brand_name,
+       SUM(CASE WHEN previous_snapshot IS NOT NULL THEN 1 ELSE 0 END) AS products_before,
+       SUM(CASE WHEN change = 'left the shelf' THEN 1 ELSE 0 END)     AS left_the_shelf,
+       CAST(100.0 * SUM(CASE WHEN change = 'left the shelf' THEN 1 ELSE 0 END)
+            / NULLIF(SUM(CASE WHEN previous_snapshot IS NOT NULL THEN 1 ELSE 0 END), 0) AS DECIMAL(5, 1)) AS left_pct,
+       SUM(CASE WHEN current_in_stock = 0 THEN 1 ELSE 0 END)     AS sold_out_now,
+       SUM(CASE WHEN change = 'price up' THEN 1 ELSE 0 END)   AS price_up,
+       SUM(CASE WHEN change = 'price down' THEN 1 ELSE 0 END) AS price_down,
+       CAST(AVG(CASE WHEN change IN ('price up', 'price down') THEN price_change_pct END) AS DECIMAL(6, 1)) AS avg_change_when_changed_pct
+FROM mart.v_product_two_snapshots
+GROUP BY brand_name;
+GO
+
+DROP VIEW IF EXISTS mart.v_term_sell_through;
 GO

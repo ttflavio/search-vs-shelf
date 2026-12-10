@@ -20,7 +20,8 @@ log = logging.getLogger("svs")
 CATALOG_COLUMNS = ["marca", "id", "nome", "categoria", "preco", "preco_lista", "cor", "lancamento",
                    "imagem", "url", "descricao", "coletado_em"]
 RAW_CATALOG = ["brand", "product_id", "name", "category", "price", "list_price", "color", "release_date",
-               "image_url", "url", "description", "collected_at"]
+               "image_url", "url", "description", "collected_at", "in_stock"]
+OPTIONAL = {"em_estoque"}  # added with the second collection; older files do not have it
 
 
 class QualityError(RuntimeError):
@@ -97,6 +98,8 @@ def _read_csv(path: pathlib.Path, columns: list[str]) -> list[tuple]:
     """Read a CSV as text only (dtype=str): typing belongs to staging, so nothing is lost or guessed here.
     A file missing an expected column fails the run instead of loading NULLs silently."""
     df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8")
+    for c in OPTIONAL & set(columns) - set(df.columns):
+        df[c] = ""
     missing = set(columns) - set(df.columns)
     if missing:
         raise ValueError(f"{path.name}: missing columns {sorted(missing)}")
@@ -113,7 +116,7 @@ def extract_load_raw(run: Run) -> tuple[int, int]:
             searches += [(run.load_id, path.name, *r)
                          for r in _read_csv(path, ["grupo", "termo", "semana", "interesse"])]
         else:
-            products += [(run.load_id, path.name, *r) for r in _read_csv(path, CATALOG_COLUMNS)]
+            products += [(run.load_id, path.name, *r) for r in _read_csv(path, CATALOG_COLUMNS + ["em_estoque"])]
     if not products or not searches:
         raise FileNotFoundError(f"need catalog CSVs and trends.csv in {run.source_dir}")
     n1 = db.bulk_insert(run.conn, "raw.catalog_product", ["load_id", "source_file", "row_num", *RAW_CATALOG], products)

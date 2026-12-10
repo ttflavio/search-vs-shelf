@@ -1,7 +1,7 @@
 # Search vs. Shelf
 
 **O que as mulheres buscam × o que o varejo de moda põe na arara.**
-Pipeline de dados em Python e SQL Server que cruza 105 semanas de Google Trends com 1.606 peças de quatro varejistas (C&A, Renner, Hering, Shein) e responde: *a arara acompanha a busca?*
+Pipeline de dados em Python e SQL Server que cruza 105 semanas de Google Trends com 1.606 peças de quatro varejistas (C&A, Renner, Hering, Shein), acompanhadas em duas coletas (08 e 10/12/2026), e responde: *a arara acompanha a busca?*
 
 ![pipeline](https://github.com/ttflavio/search-vs-shelf/actions/workflows/pipeline.yml/badge.svg)
 
@@ -9,21 +9,36 @@ Pipeline de dados em Python e SQL Server que cruza 105 semanas de Google Trends 
 |---|---|
 | **Stack** | Python (pandas, pyodbc) · SQL Server (T-SQL, stored procedures, views) · Power BI · GitHub Actions |
 | **Modelo** | Camadas raw → staging → estrela (2 fatos + 1 fato sem medida, 4 dimensões, uma delas SCD tipo 2) → marts |
-| **Volume** | 1.606 produtos · 20 termos × 105 semanas · ~3.700 linhas por carga |
-| **Garantias** | Cargas idempotentes, 12 checagens de qualidade por execução, log de cada etapa, CI rodando o pipeline inteiro em um SQL Server real |
+| **Volume** | 1.606 produtos em 2 coletas · 20 termos × 105 semanas · ~3.700 linhas por carga |
+| **Garantias** | Cargas idempotentes, 13 checagens de qualidade por execução, log de cada etapa, CI rodando o pipeline inteiro (duas coletas) em um SQL Server real |
 
 ## Resultado
 
-| Termo | Busca (últimos 6 meses × ano anterior) | Presença média na arara | Leitura |
-|---|---:|---:|---|
-| barrel jeans | **+434%** | 0,3% (4 peças) | Maior gap: a busca explodiu, a arara quase não tem |
-| saia de cetim | +22% | 0,5% | Busca subindo, arara fina |
-| animal print | +14% | 0,6% | Busca subindo, arara fina |
-| marrom chocolate | +15% | 10,9% | Alinhado: as lojas já estão no marrom |
-| calça pantalona | −14% | 4,1% | Arara à frente da busca |
-| vestido de linho | −19% | 1,9% | Arara à frente da busca |
+**O gap** (busca dos últimos 6 meses × mesmo período do ano anterior; presença média nas lojas, só peças à venda):
 
-Consulta: `SELECT * FROM mart.v_gap ORDER BY change_pct DESC`.
+| Termo | Busca | Presença média na arara | Leitura |
+|---|---:|---:|---|
+| barrel jeans | **+384%** | 0,3% (4 peças) | Maior gap: a busca explodiu, a arara quase não tem |
+| saia de cetim | +21% | 0,5% | Busca subindo, arara fina |
+| animal print | +13% | 0,5% | Busca subindo, arara fina |
+| marrom chocolate | +14% | 10,2% | Alinhado: as lojas já estão no marrom |
+| calça pantalona | −13% | 3,6% | Arara à frente da busca |
+| vestido de linho | −19% | 1,6% | Arara à frente da busca |
+
+**Duas coletas, as mesmas peças** (08 → 10/12/2026):
+
+| Loja | Peças | Saíram do site | Esgotadas | Preço mudou |
+|---|---:|---:|---:|---:|
+| Renner | 400 | 22 | 5 | **115** (68 subiram, em média +18%; 48 baixaram, em média −15%) |
+| Hering | 400 | 14 | **311** | 2 |
+| C&A | 406 | 5 | 1 | 0 |
+| Shein | 400 | 0 | – | – (só nome) |
+
+- A Renner reprecifica rápido: 29% das peças acompanhadas mudaram de preço em dois dias.
+- A Hering lista muito mais do que vende. A primeira coleta veio do sitemap e não registrava estoque, então contou peças esgotadas como arara. A segunda coleta revelou isso: desde então, estoque é uma medida (`in_stock`) e a presença na arara conta só peças à venda.
+- Os números da busca mudaram entre as coletas (barrel jeans foi de +434% para +384%) porque o Google Trends reescala a série a cada consulta. Por isso `fact_search_weekly` é atualizada por `MERGE`: a coleta mais nova vence.
+
+Consultas: `mart.v_gap`, `mart.v_shelf_changes`, `mart.v_product_two_snapshots`.
 
 ## Arquitetura
 
@@ -68,7 +83,7 @@ erDiagram
 | Tabela | Grão | Carga |
 |---|---|---|
 | `fact_search_weekly` | 1 termo × 1 semana | `MERGE` (o Trends reescala semanas antigas a cada coleta; a mais nova vence) |
-| `fact_shelf_snapshot` | 1 produto × 1 data de coleta (snapshot periódico) | apaga e regrava a data da coleta |
+| `fact_shelf_snapshot` | 1 produto × 1 data de coleta (snapshot periódico), com preço e `in_stock` | apaga e regrava a data da coleta |
 | `fact_product_term` | 1 produto × 1 termo × 1 data (fato sem medida) | apaga e regrava a data da coleta |
 | `dim_product` | 1 versão de um produto | **SCD tipo 2**: mudou nome, preço, cor ou peça → fecha a versão antiga (`valid_to`) e abre outra |
 | `dim_brand`, `dim_term` | 1 marca / 1 termo | `MERGE` (tipo 1) |
@@ -83,6 +98,7 @@ Por que estrela: as perguntas são sempre "medida × tempo × marca × termo". O
 - **Regex em Python, o resto em SQL.** O SQL Server só tem regex a partir da versão 2025, então a classificação por palavras-chave roda em Python sobre `stg.product` e grava o resultado em `stg.product_term`. Tipagem, deduplicação, dimensões, fatos e métricas ficam em T-SQL.
 - **Idempotência.** Rodar a mesma carga duas vezes deixa o mesmo resultado (testado no CI): staging é reconstruída, dimensões usam `MERGE`/SCD2 por hash, fatos de snapshot são substituídos pela data.
 - **Busca com base baixa não vira porcentagem.** Termos com média < 1 no ano anterior saem com `low_volume = 1` e sem variação (`quiet luxury` sairia como +95% sobre quase nada).
+- **Painel fixo, não amostra nova.** A segunda coleta revisita as mesmas páginas (`svs.extract.revisit`). Uma amostra aleatória nova quase não repetiria produtos e não daria para comparar preço. Peça que some do site (404) sai da arara; peça esgotada continua listada, com `in_stock = 0`. Cada resultado (ok, esgotado, sumiu, erro de rede) fica num arquivo de status, para erro de rede nunca virar "saiu da arara".
 - **Shein só pelo nome.** As páginas de produto pedem captcha; a coleta usa só o sitemap público (sem preço nem foto). Isso aparece em `dim_brand.data_source` e numa checagem de aviso.
 
 ## SQL em destaque
@@ -91,6 +107,7 @@ Por que estrela: as perguntas são sempre "medida × tempo × marca × termo". O
 - `mart.v_search_weekly`: média móvel de 4 semanas (`ROWS BETWEEN 3 PRECEDING`) e `LAG(…, 52)` para o mesmo ponto um ano antes.
 - `mart.v_gap`: mediana com `PERCENTILE_CONT` como janela e classificação em quadrantes.
 - `mart.v_share_of_shelf`: `CROSS JOIN` marca × termo para manter os zeros, que são o ponto do estudo.
+- `mart.v_product_two_snapshots`: `FULL OUTER JOIN` entre as duas últimas coletas pela chave natural (o SCD2 dá chave nova a quem mudou).
 - `dw.usp_load_dim_product`: SCD2 com `HASHBYTES('SHA2_256')` e transação.
 - `ops.usp_run_quality_checks`: buracos na série semanal com `LAG`, sobreposição de vigência no SCD2, órfãos, volume mínimo por marca.
 
@@ -103,6 +120,7 @@ pip install -r requirements.txt
 cp .env.example .env              # ajuste servidor e autenticação
 python -m svs setup               # cria banco, schemas, tabelas, procedures, views, regras e calendário
 python -m svs run --source data/sample   # amostra de 60 peças por loja (os dados completos não vão para o Git)
+python -m svs run                        # sem --source: a coleta mais recente em data/raw/<aaaa-mm-dd>/
 python -m svs report              # últimas execuções e a tabela do gap
 pytest                            # testes de regras; o de integração roda se SVS_DATABASE terminar em _test
 ```
@@ -110,8 +128,11 @@ pytest                            # testes de regras; o de integração roda se 
 Coleta (lenta de propósito: respeita o robots.txt, 1 requisição a cada ~2 s):
 
 ```bash
-python -m svs.extract.catalogs cea 400 data/raw/cea.csv
-python -m svs.extract.trends data/raw/trends.csv
+# primeira coleta: amostra de cada loja
+python -m svs.extract.catalogs cea 400 data/raw/2026-12-08/cea.csv
+python -m svs.extract.trends data/raw/2026-12-08/trends.csv
+# coletas seguintes: as mesmas peças de novo
+python -m svs.extract.revisit data/raw/2026-12-08/cea.csv data/raw/2026-12-10/cea.csv
 python -m svs run
 ```
 
@@ -120,7 +141,7 @@ python -m svs run
 ## Limites
 
 - Uma peça conta para um termo pelo nome, cor, categoria e composição, não pela foto. Peças com nome genérico ("Calça Feminina Preta") ficam de fora mesmo que sejam pantalona.
-- Um snapshot por enquanto (08/12/2026). O modelo já aceita coletas novas, e o SCD2 guarda mudança de preço entre elas.
+- Duas coletas com dois dias de intervalo: mostram reprecificação e qualidade da fonte, não tendência de longo prazo. A revisita acompanha só as peças da primeira coleta: lançamentos novos não entram.
 - Google Trends é um índice 0–100 comparável só dentro de cada grupo de até 5 termos, não volume absoluto.
 - Só páginas públicas, sem login e sem contornar bloqueio. Zara e Riachuelo bloqueiam leitura automática e ficaram de fora.
 
